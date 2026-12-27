@@ -28,6 +28,21 @@ function conSalvadanaio(mov: MovimentoLetto[], cfg: Config): MovimentoLetto[] {
   return [...mov, ...extra];
 }
 
+const RE_PROVENTO = /dividend|cedol|distribu|coupon|interest|interess|zinsen|saveback|round ?up|bonus|premio/i;
+
+/**
+ * Quote con il segno giusto: una compravendita che incassa denaro è una vendita (le quote escono), una che paga è
+ * un acquisto (dividendi e premi non si toccano). Serve quando l'estratto non dice chiaramente «vendita» (Trade
+ * Republic in alcune versioni) e per correggere i movimenti importati prima. Restituisce true se ha cambiato qualcosa.
+ */
+export function sistemaQuote(m: { isin?: string; quote: number | null; importo: number; descrizione: string; tipo: string }): boolean {
+  if (!m.isin || m.quote === null || !m.quote || !m.importo) return false;
+  if (RE_PROVENTO.test(`${m.descrizione} ${m.tipo}`)) return false; // dividendi, saveback...: si lasciano come sono
+  if (m.importo > 0 && m.quote > 0) { m.quote = -m.quote; if (!/vendit|sell/i.test(m.tipo)) m.tipo = "Vendita titoli"; return true; }
+  if (m.importo < 0 && m.quote < 0) { m.quote = -m.quote; return true; }
+  return false;
+}
+
 /** Movimenti di un conto in valuta estera (scelta in Impostazioni o alla prima importazione): si segna la valuta. */
 export function conValutaConto(mov: MovimentoLetto[], cfg: Config): MovimentoLetto[] {
   const vc = cfg.valute_conti ?? {};
@@ -103,6 +118,7 @@ export class Registro {
     const movimenti: MovimentoLetto[] = [];
     for (const m0 of letto.movimenti) {
       const { strumento, ...m } = m0;
+      sistemaQuote(m);
       if (!m.valuta || m.valuta === "EUR") { movimenti.push(m); continue; }
       const t = tassoDel(cambi[m.valuta], m.data);
       if (!t) { senzaCambio.add(m.valuta); continue; }
@@ -192,6 +208,9 @@ export class Registro {
       this.mov = this.mov.filter((m) => !(liste.has(m.fonte) && CONTI_INTESA.includes(m.conto) && m.data >= a && m.data <= b));
       if (this.mov.length < prima) note.push(`Tolti ${prima - this.mov.length} movimenti della lista Intesa già presenti nell'estratto conto ${a} – ${b}`);
     }
+    // vendite di titoli lette come acquisti (quote positive con incasso): le quote escono
+    const quote = this.mov.filter((m) => sistemaQuote(m)).length;
+    if (quote) note.push(`Corrette le quote di ${quote} vendite di titoli (prima risultavano ancora in portafoglio)`);
     // Revolut ha un conto per valuta: il vecchio conto «Revolut» (solo euro) diventa «Revolut EUR»
     let rev = 0;
     for (const m of this.mov) if (m.conto === "Revolut") { m.conto = "Revolut EUR"; rev++; }

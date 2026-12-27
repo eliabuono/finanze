@@ -139,7 +139,7 @@ export function leggiTradeRepublic(pagine: Pagina[], fonte: string) {
     const dl = desc.toLowerCase();
     let tipoN: string;
     if (dl.includes("savings plan") || dl.includes("buy trade")) tipoN = "Acquisto titoli";
-    else if (dl.includes("sell trade")) {
+    else if (dl.includes("sell trade") || /\b(sell|vendita|verkauf)\b/.test(dl) || (quote && importo > 0 && !/dividend|cedol|distribu|interest|interess|saveback|round ?up|bonus/.test(dl))) {
       tipoN = "Vendita titoli";
       if (quote) quote = -quote;
     } else if (dl.includes("saveback")) tipoN = "Saveback";
