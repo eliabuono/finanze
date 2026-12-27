@@ -67,6 +67,11 @@ export const CATEGORIE_INTESA: Record<string, string> = {
   "Abbigliamento e accessori": "Abbigliamento", "Salute e benessere": "Salute",
   "Bonifici ricevuti": "Altre entrate", "Bonifici in uscita": "Altre uscite", "Altre uscite": "Altre uscite",
   "Altre entrate": "Altre entrate", "Prelievi": "Contanti", "Viaggi e vacanze": "Viaggi",
+  // categorie di Chase (carte di credito): "" = nessuna categoria corrispondente, si usano le regole o quella di default
+  "Automotive": "Trasporti", "Bills & utilities": "Casa e utenze", "Education": "", "Entertainment": "Sport e tempo libero",
+  "Fees & adjustments": "Commissioni banca", "Food & drink": "Bar e ristoranti", "Gas": "Trasporti", "Gifts & donations": "",
+  "Groceries": "Supermercato", "Health & wellness": "Salute", "Home": "Casa e utenze", "Miscellaneous": "", "Personal": "",
+  "Professional services": "", "Shopping": "", "Travel": "Viaggi",
 };
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -117,8 +122,10 @@ export function categorizza(m: MovLike, cfg: Config): string {
     if (speciali.has(cat) && !commissione) continue;
     if (parole.some((p) => contiene(testo, p))) return cat;
   }
-  if (m.categoria && m.categoria !== cfg.categoria_default_uscite && m.categoria !== cfg.categoria_default_entrate)
-    return CATEGORIE_INTESA[m.categoria] ?? m.categoria;
+  if (m.categoria && m.categoria !== cfg.categoria_default_uscite && m.categoria !== cfg.categoria_default_entrate) {
+    const c = CATEGORIE_INTESA[m.categoria] ?? m.categoria;
+    if (c) return c;
+  }
   return m.importo < 0 ? cfg.categoria_default_uscite : cfg.categoria_default_entrate;
 }
 

@@ -6,10 +6,10 @@
 import { categorizza, chiave } from "./categorie";
 import { formatoValuta, tassoDel, type Cambi } from "./cambi";
 import { CAT_COLLETTE, eRisparmioSatispay, nomeSalvadanaio, rilevaCollette, tipoSalvadanaio } from "./collette";
-import { adesso, aggiungiGiorni } from "./date";
+import { adesso, aggiungiGiorni, giorniTra } from "./date";
 import { leggi } from "./parsers";
 import type { Pagina } from "./pdftext";
-import type { Config, FileImportato, Movimento, MovimentoLetto, SaldoNoto } from "./tipi";
+import type { Config, Controlli, FileImportato, Movimento, MovimentoLetto, SaldoNoto } from "./tipi";
 
 const CONTI_INTESA = ["Intesa Sanpaolo", "Intesa Salvadanaio"];
 export const SALVADANAI: Record<string, string> = { "Intesa Sanpaolo": "Intesa Salvadanaio", "Satispay": "Satispay Salvadanaio" };
@@ -26,6 +26,12 @@ function conSalvadanaio(mov: MovimentoLetto[], cfg: Config): MovimentoLetto[] {
   const extra = mov.filter((m) => SALVADANAI[m.conto] && eSalvadanaio(m, cfg))
     .map((m) => ({ ...m, conto: SALVADANAI[m.conto], importo: -m.importo, tipo: "Salvadanaio", id: undefined }));
   return [...mov, ...extra];
+}
+
+/** Movimenti di un conto in valuta estera (scelta in Impostazioni o alla prima importazione): si segna la valuta. */
+export function conValutaConto(mov: MovimentoLetto[], cfg: Config): MovimentoLetto[] {
+  const vc = cfg.valute_conti ?? {};
+  return mov.map((m) => (!m.valuta && vc[m.conto] && vc[m.conto] !== "EUR" ? { ...m, valuta: vc[m.conto] } : m));
 }
 
 /** Hash breve e stabile (FNV-1a a 64 bit), 12 cifre esadecimali come gli id della versione Python. */
@@ -47,6 +53,10 @@ export interface EsitoImport {
   saldo_finale_dichiarato?: number | null; saldo_finale_calcolato?: number | null;
   /** collette Satispay riconosciute in questo import */
   collette?: string[];
+  /** note per chi importa (per esempio: letto con il lettore generico perché il formato è cambiato) */
+  nota?: string;
+  /** lettore generico e tabelle: com'è andato il controllo dei saldi */
+  controllo?: string;
   /** valute estere non importate perché mancava il cambio (per esempio senza rete) */
   senzaCambio?: string[];
   sezioni?: { conto: string; valuta: string; saldo_finale_dichiarato: number | null; saldo_finale_calcolato: number | null }[];
@@ -68,18 +78,37 @@ export class Registro {
   }
 
   importa(pagine: Pagina[], nome: string, dimensione: number, cfg: Config, cambi: Cambi = {}): EsitoImport {
-    const letto = leggi(pagine, nome);
-    const { formato, controlli } = letto;
+    return this.importaLetti(leggi(pagine, nome), nome, dimensione, cfg, cambi);
+  }
+
+  /** Importa movimenti già letti (da un lettore specifico, dal lettore generico o da un CSV/Excel). */
+  importaLetti(letto: { formato: string; movimenti: MovimentoLetto[]; controlli: Controlli }, nome: string, dimensione: number,
+    cfg: Config, cambi: Cambi = {}): EsitoImport {
+    const { formato } = letto;
+    letto = { ...letto, movimenti: conValutaConto(letto.movimenti, cfg) };
+    const controlli: Controlli = { ...letto.controlli };
+    // CSV o PDF generico di un conto in valuta estera: il saldo finale è in quella valuta
+    const valute = new Set(letto.movimenti.map((m) => m.valuta || "EUR"));
+    const contiLetti = new Set(letto.movimenti.map((m) => m.conto));
+    if (!controlli.sezioni && valute.size === 1 && !valute.has("EUR") && contiLetti.size === 1 && controlli.saldo_finale_dichiarato != null)
+      controlli.sezioni = [{ conto: [...contiLetti][0], valuta: [...valute][0], saldo_finale_dichiarato: controlli.saldo_finale_dichiarato,
+        saldo_finale_calcolato: controlli.saldo_finale_calcolato ?? null }];
+    // strumenti con nome e simbolo dati dall'estratto (Interactive Brokers)
+    for (const m of letto.movimenti) {
+      if (!m.isin || !m.strumento || cfg.strumenti[m.isin]) continue;
+      cfg.strumenti[m.isin] = { nome: m.strumento.nome.slice(0, 40) || m.isin, classe: "Altro", ticker: m.strumento.ticker, obiettivo: null };
+    }
     // movimenti in valuta estera: in euro al cambio del giorno, l'importo originale resta nella descrizione
     const senzaCambio = new Set<string>();
     const movimenti: MovimentoLetto[] = [];
-    for (const m of letto.movimenti) {
+    for (const m0 of letto.movimenti) {
+      const { strumento, ...m } = m0;
       if (!m.valuta || m.valuta === "EUR") { movimenti.push(m); continue; }
       const t = tassoDel(cambi[m.valuta], m.data);
       if (!t) { senzaCambio.add(m.valuta); continue; }
       const { valuta, ...resto } = m;
       movimenti.push({ ...resto, importo: Math.round((m.importo / t) * 100) / 100, saldo: null,
-        descrizione: `${m.descrizione} | ${formatoValuta(m.importo, valuta)}` });
+        descrizione: `${m.descrizione} | ${formatoValuta(m.importo, valuta!)}` });
     }
     if (controlli.sezioni) for (const z of controlli.sezioni) {
       if (z.valuta === "EUR" || z.saldo_finale_dichiarato === null) continue;
@@ -103,7 +132,8 @@ export class Registro {
       dal = dal || nuovi.reduce((x, m) => (m.data < x ? m.data : x), nuovi[0].data);
       al = al || nuovi.reduce((x, m) => (m.data > x ? m.data : x), nuovi[0].data);
     }
-    const aggiunti = this.unisci(nuovi, cfg);
+    const ereditate = this.sostituisciProvvisori(nuovi);
+    const aggiunti = this.unisci(nuovi, cfg, ereditate);
     const collette = this.allineaSalvadanai(cfg).rilevate;
     this.aggiungiSaldiImport(formato, nuovi, controlli, nome);
     this.aggiungiStrumenti(cfg);
@@ -233,7 +263,35 @@ export class Registro {
     return id;
   }
 
-  private unisci(nuovi: MovimentoLetto[], cfg: Config): number {
+  /**
+   * Movimenti in sospeso (non ancora contabilizzati) già nel registro: quando si importa un file dello stesso conto
+   * si tolgono quelli che ora compaiono contabilizzati (stesso importo, data contabile da 1 giorno prima a 10 dopo)
+   * e quelli nel periodo coperto dal file nuovo (che li riporta di nuovo in sospeso, oppure non più perché annullati).
+   * La categoria scelta a mano passa al movimento definitivo.
+   */
+  private sostituisciProvvisori(nuovi: MovimentoLetto[]): Map<MovimentoLetto, string> {
+    const ereditate = new Map<MovimentoLetto, string>();
+    if (!nuovi.length || !this.mov.some((m) => m.provvisorio)) return ereditate;
+    const perConto = new Map<string, { dal: string; al: string; definitivi: MovimentoLetto[] }>();
+    for (const m of nuovi) {
+      const g = perConto.get(m.conto);
+      if (!g) perConto.set(m.conto, { dal: m.data, al: m.data, definitivi: m.provvisorio ? [] : [m] });
+      else { if (m.data < g.dal) g.dal = m.data; if (m.data > g.al) g.al = m.data; if (!m.provvisorio) g.definitivi.push(m); }
+    }
+    const usati = new Set<MovimentoLetto>();
+    this.mov = this.mov.filter((p) => {
+      if (!p.provvisorio) return true;
+      const g = perConto.get(p.conto);
+      if (!g) return true;
+      const n = g.definitivi.find((x) => !usati.has(x) && Math.abs(x.importo - p.importo) < 0.005
+        && giorniTra(p.data, x.data) >= -1 && giorniTra(p.data, x.data) <= 10);
+      if (n) { usati.add(n); if (p.manuale) ereditate.set(n, p.categoria); return false; }
+      return !(g.dal <= p.data && p.data <= g.al);
+    });
+    return ereditate;
+  }
+
+  private unisci(nuovi: MovimentoLetto[], cfg: Config, ereditate: Map<MovimentoLetto, string> = new Map()): number {
     if (!nuovi.length) return 0;
     const ids = new Set(this.mov.map((m) => m.id));
     const contaEs = new Map<string, number>();
@@ -254,8 +312,9 @@ export class Registro {
     }
     const righe: Movimento[] = daAggiungere.map((m, i) => ({
       id: m.id || this.nuovoId(m, i), data: m.data, conto: m.conto, tipo: m.tipo, descrizione: m.descrizione,
-      importo: m.importo, categoria: categorizza(m, cfg), isin: m.isin ?? "", quote: m.quote ?? null,
-      fonte: m.fonte ?? "", manuale: false,
+      importo: m.importo, categoria: ereditate.get(m) ?? categorizza(m, cfg), isin: m.isin ?? "", quote: m.quote ?? null,
+      fonte: m.fonte ?? "", manuale: ereditate.has(m),
+      ...(m.provvisorio ? { provvisorio: true } : {}),
     }));
     this.mov.push(...righe);
     return righe.length;
@@ -270,15 +329,23 @@ export class Registro {
       const df = c.data_fine || d1;
       if (c.saldo_finale_dichiarato != null) nuovi.push({ data: df, conto: "Intesa Sanpaolo", saldo: c.saldo_finale_dichiarato, fonte });
       if (c.saldo_salvadanaio != null) nuovi.push({ data: df, conto: "Intesa Salvadanaio", saldo: c.saldo_salvadanaio, fonte });
-    } else if (formato === "fineco" || formato === "unicredit") {
-      if (c.saldo_finale_dichiarato != null) nuovi.push({ data: c.data_fine || d1, conto: formato === "fineco" ? "Fineco" : "UniCredit", saldo: c.saldo_finale_dichiarato, fonte });
-    } else if (formato === "revolut") {
-      // un saldo di chiusura per ogni valuta (quelli in valuta estera convertiti in euro al cambio di quel giorno)
-      for (const z of c.sezioni ?? []) {
+    } else if (c.sezioni?.length && (formato !== "generico" && formato !== "tabella" || c.affidabile)) {
+      // un saldo di chiusura per ogni conto o valuta (Revolut, Chase, Interactive Brokers, CSV in dollari...): quelli in
+      // valuta estera convertiti in euro al cambio di quel giorno
+      for (const z of c.sezioni) {
         const saldo = z.valuta === "EUR" ? z.saldo_finale_dichiarato : z.saldo_eur;
         const data = z.valuta === "EUR" ? c.data_fine || movimenti.filter((m) => m.conto === z.conto).map((m) => m.data).sort().pop() : z.data;
         if (saldo != null && data) nuovi.push({ data, conto: z.conto, saldo, fonte });
       }
+    } else if (formato === "generico" || formato === "tabella") {
+      // solo se il controllo dei saldi torna: altrimenti il saldo dichiarato potrebbe essere letto male
+      if (c.affidabile && c.saldo_finale_dichiarato != null) {
+        const ult = movimenti.map((m) => m.data).sort().pop();
+        const data = c.data_fine && ult && c.data_fine >= ult ? c.data_fine : ult;
+        if (data) nuovi.push({ data, conto, saldo: c.saldo_finale_dichiarato, fonte });
+      }
+    } else if (formato === "fineco" || formato === "unicredit") {
+      if (c.saldo_finale_dichiarato != null) nuovi.push({ data: c.data_fine || d1, conto: formato === "fineco" ? "Fineco" : "UniCredit", saldo: c.saldo_finale_dichiarato, fonte });
     } else if (formato === "trade_republic") {
       if (c.saldo_finale_dichiarato != null) nuovi.push({ data: d1, conto, saldo: c.saldo_finale_dichiarato, fonte });
     } else if (formato === "satispay") {
@@ -350,7 +417,7 @@ export class Registro {
    * il dispositivo che l'ha cambiato; quelli cancellati da una parte (e non toccati dall'altra) spariscono.
    */
   static unione3(locali: Movimento[], remoti: Movimento[], base: Movimento[]): Movimento[] {
-    const firma = (m: Movimento) => JSON.stringify([m.data, m.conto, m.tipo, m.descrizione, m.importo, m.categoria, m.isin, m.quote, m.fonte, m.manuale]);
+    const firma = (m: Movimento) => JSON.stringify([m.data, m.conto, m.tipo, m.descrizione, m.importo, m.categoria, m.isin, m.quote, m.fonte, m.manuale, !!m.provvisorio]);
     const B = new Map(base.map((m) => [m.id, firma(m)]));
     const R = new Map(remoti.map((m) => [m.id, m]));
     const L = new Map(locali.map((m) => [m.id, m]));

@@ -134,6 +134,12 @@ export function righe(ws: Parola[], tol = 2.5): Parola[][] {
   return out;
 }
 
+/** Prodotto di due matrici di trasformazione dei PDF [a b c d e f] (come pdf.js Util.transform). */
+function mul(m: number[], n: number[]): number[] {
+  return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+}
+
 export async function leggiPdf(pdfjs: PdfJs, dati: Uint8Array): Promise<Pagina[]> {
   const doc = await pdfjs.getDocument({ data: dati, verbosity: 0, isEvalSupported: false, fontExtraProperties: true }).promise;
   const pagine: Pagina[] = [];
@@ -148,7 +154,11 @@ export async function leggiPdf(pdfjs: PdfJs, dati: Uint8Array): Promise<Pagina[]
     } catch {
       /* si continua con la stima proporzionale */
     }
-    const pezzi = tc.items.flatMap((it: any) => pezziDaItem(it, larg));
+    // pagine ruotate (es. Interactive Brokers, in orizzontale): le posizioni vanno portate nella pagina come si vede
+    const rot = ((vp.rotation ?? 0) % 360 + 360) % 360;
+    const verso = rot ? mul([1, 0, 0, -1, 0, vp.height], vp.transform) : null;
+    const items = verso ? tc.items.map((it: any) => (it.transform ? { ...it, transform: mul(verso, it.transform) } : it)) : tc.items;
+    const pezzi = items.flatMap((it: any) => pezziDaItem(it, larg));
     const parole = unisci(pezzi, 1.5, vp.height);
     const parole3 = unisci(pezzi, 3, vp.height);
     const testo = righe(parole, 2.5)

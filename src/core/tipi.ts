@@ -13,6 +13,9 @@ export interface MovimentoLetto {
   fonte: string;
   id?: string; // id univoco della banca (Satispay)
   valuta?: string; // valuta dell'importo se non è in euro (Revolut): all'import si converte in euro
+  provvisorio?: boolean; // operazione non ancora contabilizzata (in sospeso)
+  /** compravendite: nome e simbolo di Yahoo dello strumento, se l'estratto li riporta (Interactive Brokers) */
+  strumento?: { nome: string; ticker: string };
 }
 
 export interface Movimento {
@@ -27,6 +30,8 @@ export interface Movimento {
   quote: number | null;
   fonte: string;
   manuale: boolean; // categoria fissata a mano per questo movimento
+  /** non ancora contabilizzato dalla banca: viene sostituito dal movimento definitivo al prossimo import */
+  provvisorio?: boolean;
 }
 
 export interface SaldoNoto {
@@ -47,7 +52,7 @@ export interface FileImportato {
   modificato?: string;
 }
 
-export type Formato = "trade_republic" | "satispay" | "intesa_lista" | "intesa_estratto" | "revolut" | "fineco" | "unicredit" | "sconosciuto";
+export type Formato = "trade_republic" | "satispay" | "intesa_lista" | "intesa_estratto" | "revolut" | "fineco" | "unicredit" | "chase" | "ibkr" | "generico" | "tabella" | "sconosciuto";
 
 export interface Controlli {
   saldo_iniziale_dichiarato?: number | null;
@@ -58,6 +63,8 @@ export interface Controlli {
   data_inizio?: string | null;
   data_fine?: string | null;
   saldo_salvadanaio?: number | null;
+  /** lettore generico e tabelle: il controllo dei saldi torna */
+  affidabile?: boolean;
   /** estratti con più conti (Revolut: uno per valuta): saldo di chiusura dichiarato e calcolato, nella valuta del conto */
   sezioni?: { conto: string; valuta: string; saldo_finale_dichiarato: number | null; saldo_finale_calcolato: number | null }[];
 }
@@ -84,6 +91,12 @@ export interface Config {
   proxy_prezzi: string; // URL dell'intermediario per Yahoo/justETF (vuoto = accesso diretto, solo app nativa)
   /** categoria -> macro-categoria, per raggruppare i grafici (es. Supermercato -> Cibo) */
   macro_categorie: Record<string, string>;
+  /** CSV/Excel: colonne riconosciute -> come leggerle e su quale conto (salvato alla prima importazione) */
+  modelli_tabelle: Record<string, { mappa: any; conto: string }>;
+  /** lettore generico dei PDF: banca riconosciuta nel documento -> nome del conto scelto */
+  conti_generici: Record<string, string>;
   /** nome del salvadanaio Satispay (maiuscolo) -> personale o colletta, scelto a mano o riconosciuto */
   salvadanai_satispay: Record<string, "personale" | "colletta">;
+  /** conti in valuta estera (es. «Chase» -> USD): i movimenti si convertono in euro al cambio del giorno */
+  valute_conti: Record<string, string>;
 }

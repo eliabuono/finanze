@@ -1,0 +1,64 @@
+Statement,Header,Field Name,Field Value
+Statement,Data,BrokerName,Interactive Brokers Ireland Limited
+Statement,Data,BrokerAddress,"10 Earlsfort Terrace, Dublin 2, D02 T380, Ireland"
+Statement,Data,Title,Activity Statement
+Statement,Data,Period,"November 1, 2026 - December 26, 2026"
+Statement,Data,WhenGenerated,"2026-12-27, 10:44:01 EST"
+Account Information,Header,Field Name,Field Value
+Account Information,Data,Name,Mario Rossi
+Account Information,Data,Account,U12345678
+Account Information,Data,Account Type,Individual
+Account Information,Data,Customer Type,Individual
+Account Information,Data,Base Currency,EUR
+Net Asset Value,Header,Asset Class,Prior Total,Current Long,Current Short,Current Total,Change
+Net Asset Value,Data,Cash ,0,2949.98,0,2949.98,2949.98
+Net Asset Value,Data,Stock,0,2000,0,2000,2000
+Net Asset Value,Data,Total,0,4949.98,0,4949.98,4949.98
+Cash Report,Header,Currency Summary,Currency,Total,Securities,Futures,Month to Date,Year to Date,
+Cash Report,Data,Starting Cash,Base Currency Summary,0,0,0,,,
+Cash Report,Data,Ending Cash,Base Currency Summary,2949.98,2949.98,0,,,
+Cash Report,Data,Starting Cash,EUR,0,0,0,,,
+Cash Report,Data,Deposits,EUR,6000,6000,0,6000,6000,
+Cash Report,Data,Net Trades (Sales),EUR,0,0,0,0,0,
+Cash Report,Data,Net Trades (Purchase),EUR,-3000,-3000,0,-3000,-3000,
+Cash Report,Data,Commissions,EUR,-1.7,-1.7,0,-1.7,-1.7,
+Cash Report,Data,Ending Cash,EUR,2998.3,2998.3,0,,,
+Cash Report,Data,Ending Settled Cash,EUR,2998.3,2998.3,0,,,
+Cash Report,Data,Starting Cash,USD,0,0,0,,,
+Cash Report,Data,Net Trades (Sales),USD,3240,3240,0,3240,3240,
+Cash Report,Data,Net Trades (Purchase),USD,-2001,-2001,0,-2001,-2001,
+Cash Report,Data,Dividends,USD,3,3,0,3,3,
+Cash Report,Data,Withholding Tax,USD,-0.45,-0.45,0,-0.45,-0.45,
+Cash Report,Data,Other Fees,USD,-0.01,-0.01,0,-0.01,-0.01,
+Cash Report,Data,Ending Cash,USD,1241.54,1241.54,0,,,
+Cash Report,Data,Ending Settled Cash,USD,1241.54,1241.54,0,,,
+Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Code
+Open Positions,Data,Summary,Stocks,USD,VOO,4,1,500.25,2001,510,2040,39,
+Open Positions,Total,,Stocks,USD,,,,,2001,,2040,39,
+Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code
+Trades,Data,Order,Stocks,USD,VOO,"2026-11-05, 10:12:01",4,500,510,-2000,-1,2001,0,40,O
+Trades,Data,Trade,Stocks,USD,VOO,"2026-11-05, 10:12:01",4,500,510,-2000,-1,2001,0,40,O
+Trades,SubTotal,,Stocks,USD,VOO,,4,,,-2000,-1,2001,0,40,
+Trades,Total,,Stocks,USD,,,,,,-2000,-1,2001,0,40,
+Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,,Proceeds,Comm in EUR,,,MTM in EUR,Code
+Trades,Data,Order,Forex,USD,EUR.USD,"2026-11-03, 09:30:00","-3,000",1.08,,3240,-1.7,,,0,
+Trades,Total,,Forex,USD,,,,,,3240,-1.7,,,0,
+Deposits & Withdrawals,Header,Currency,Settle Date,Description,Amount
+Deposits & Withdrawals,Data,EUR,2026-11-02,Electronic Fund Transfer,6000
+Deposits & Withdrawals,Data,Total,,,6000
+Deposits & Withdrawals,Data,Total in EUR,,,6000
+Deposits & Withdrawals,Data,Total Deposits & Withdrawals in EUR,,,6000
+Fees,Header,Subtitle,Currency,Date,Description,Amount
+Fees,Data,Other Fees,USD,2026-12-03,E*****42:US SNAPSHOT VALUE BUNDLE FOR DEC 2026,-0.01
+Fees,Data,Total,,,,-0.01
+Dividends,Header,Currency,Date,Description,Amount
+Dividends,Data,USD,2026-12-24,VOO(US9229083632) Cash Dividend USD 0.75 per Share (Ordinary Dividend),3
+Dividends,Data,Total,,,3
+Dividends,Data,Total in EUR,,,2.6
+Withholding Tax,Header,Currency,Date,Description,Amount,Code
+Withholding Tax,Data,USD,2026-12-24,VOO(US9229083632) Cash Dividend USD 0.75 per Share - US Tax,-0.45,
+Withholding Tax,Data,Total,,,-0.45,
+Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,Security ID,Listing Exch,Multiplier,Type,Code
+Financial Instrument Information,Data,Stocks,VOO,VANGUARD S&P 500 ETF,136155102,US9229083632,ARCA,1,ETF,
+Codes,Header,Code,Meaning,,Code,Meaning
+Codes,Data,O,Opening Trade

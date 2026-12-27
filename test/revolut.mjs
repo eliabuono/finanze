@@ -13,7 +13,7 @@ await page.goto(U + "#impostazioni"); await page.waitForSelector("h1");
 await page.setInputFiles('input[accept*=".zip"]', fs.readdirSync("ref/dati").map((f) => path.join("ref/dati", f)));
 await page.waitForSelector(".avviso.ok");
 await page.goto(U + "#importa"); await page.waitForSelector("h1");
-await page.setInputFiles('input[accept="application/pdf,.pdf"][multiple]', [process.argv[2]]);
+await page.setInputFiles('input[type=file][multiple]', [process.argv[2]]);
 await page.waitForSelector("table.tabella tbody tr", { timeout: 60000 }); await page.waitForTimeout(500);
 console.log(await page.locator("table.tabella tbody tr").first().innerText());
 await page.goto(U + "#movimenti"); await page.waitForTimeout(500);

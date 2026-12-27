@@ -1,6 +1,6 @@
 # Finanze
 
-Un'unica app per Android, iPhone e PC: legge gli estratti conto in PDF (Intesa Sanpaolo, Trade Republic, Satispay) e mostra patrimonio, saldi, investimenti, entrate e uscite per categoria. È la stessa app della versione Python, rifatta per girare nel browser:
+Un'unica app per Android, iPhone e PC: legge gli estratti conto in PDF (Intesa Sanpaolo, Trade Republic, Satispay, Revolut, Fineco, UniCredit, Chase; per le altre banche c'è un lettore generico), l'Activity Statement di Interactive Brokers (PDF o CSV) e i file dei movimenti in CSV/Excel di qualsiasi banca, e mostra patrimonio, saldi, investimenti, entrate e uscite per categoria. È la stessa app della versione Python, rifatta per girare nel browser:
 
 - **i PDF vengono letti sul dispositivo**, non vengono mandati a nessun server;
 - i dati restano nel dispositivo e, se colleghi **Google Drive**, telefono e PC usano gli stessi dati (cartella `Finanze` del tuo Drive, stessi file della versione Python: `movimenti.txt`, `saldi_noti.txt`, `importati.txt`, `config.json`, `prezzi_cache.csv`);
@@ -100,6 +100,19 @@ Il servizio salva il campione in un tuo repository GitHub **privato** e, se vuoi
 Senza un dominio proprio Resend può mandare mail solo al tuo indirizzo: è esattamente quello che serve.
 
 Quando arriva un campione, scarica il file (dalla mail o dal repository) e dallo a chi sviluppa l'app per scrivere il lettore di quella banca. Si può anche usare solo la mail, senza GitHub.
+
+## Come vengono letti i file
+
+1. **PDF di una banca conosciuta**: il suo lettore (`src/core/parsers.ts`). Se il saldo non torna (per esempio perché la banca ha cambiato l'impaginazione) l'app prova il lettore generico e, se con quello torna, usa quello e lo segnala.
+2. **PDF di una banca sconosciuta**: il lettore generico (`src/core/generico.ts`) cerca la tabella dei movimenti dall'intestazione (Data, Descrizione, Uscite/Entrate o Importo, Saldo), legge date, importi e descrizioni e controlla i saldi (saldo iniziale + movimenti = saldo finale, oppure la colonna del saldo). La prima volta chiede il nome del conto e mostra un'anteprima; poi lo ricorda.
+3. **CSV ed Excel (.xlsx)** (`src/core/tabelle.ts`): le colonne vengono riconosciute dai nomi; la prima volta si controllano (e si correggono) nel pannello, poi i file con le stesse colonne si importano da soli. I vecchi .xls binari vanno salvati come .xlsx o .csv.
+
+4. **Chase** (PDF): la pagina dei movimenti del conto o della carta di credito, stampata dal sito con «Print» › «Salva come PDF». Importi in dollari.
+5. **Interactive Brokers** (`src/core/ibkr.ts`): l'Activity Statement in PDF o in CSV (Performance & Reports › Statements › Activity, periodo personalizzato). Del PDF si ricostruiscono le tabelle delle sezioni e si leggono come il CSV. Un conto per valuta («IBKR EUR», «IBKR USD»), compravendite con ISIN e quantità in Investimenti, cambi, dividendi, ritenute e commissioni; il controllo è la liquidità iniziale + movimenti = liquidità finale di ogni valuta. La «Transaction History» in PDF non ha gli ISIN: l'app chiede l'Activity Statement.
+
+**Conti in valuta estera** (dollari, sterline...): ogni movimento viene convertito in euro al cambio del suo giorno (Yahoo Finance, tramite il servizio) e l'importo originale resta nella descrizione; anche il saldo noto si converte al cambio di quel giorno. Per un conto letto con il lettore generico o da CSV la valuta si sceglie la prima volta, nel pannello di conferma.
+
+Le scelte (nomi dei conti, colonne, valuta dei conti) stanno in `config.json` e quindi passano anche sugli altri dispositivi con Google Drive.
 
 ## Per chi modifica il codice
 

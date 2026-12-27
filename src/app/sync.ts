@@ -247,6 +247,9 @@ async function unisci(p: Parte, remoto: string): Promise<string> {
     regole_categorie: regole, regole_apprese: { ...altro.regole_apprese, ...loc.regole_apprese },
     macro_categorie: { ...(altro.macro_categorie ?? {}), ...(loc.macro_categorie ?? {}) },
     salvadanai_satispay: { ...(altro.salvadanai_satispay ?? {}), ...(loc.salvadanai_satispay ?? {}) },
+    modelli_tabelle: { ...(altro.modelli_tabelle ?? {}), ...(loc.modelli_tabelle ?? {}) },
+    conti_generici: { ...(altro.conti_generici ?? {}), ...(loc.conti_generici ?? {}) },
+    valute_conti: { ...(altro.valute_conti ?? {}), ...(loc.valute_conti ?? {}) },
     strumenti: { ...altro.strumenti, ...loc.strumenti } };
   return JSON.stringify(c, null, 2);
 }

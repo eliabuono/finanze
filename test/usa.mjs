@@ -1,0 +1,50 @@
+// Banche americane: Chase (PDF del conto e CSV della carta, in dollari) e Interactive Brokers (Activity Statement CSV).
+import { chromium } from "playwright";
+import http from "node:http"; import fs from "node:fs"; import path from "node:path";
+const DIST = path.resolve("dist");
+const tipi = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".wasm": "application/wasm" };
+const srv = http.createServer((q, r) => { let p = decodeURIComponent(new URL(q.url, "http://x").pathname); if (p.endsWith("/")) p += "index.html";
+  const f = path.join(DIST, p); if (!fs.existsSync(f)) { r.writeHead(404); r.end(); return; } r.writeHead(200, { "Content-Type": tipi[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(r); }).listen(5183);
+const U = "http://localhost:5183/";
+const serie = (valore, valuta) => {
+  const ts = []; for (let d = Date.parse("2026-10-01T00:00:00Z"); d <= Date.parse("2026-12-27T00:00:00Z"); d += 864e5) ts.push(d / 1000);
+  return { chart: { result: [{ meta: { currency: valuta, gmtoffset: 0 }, timestamp: ts, indicators: { quote: [{ close: ts.map(() => valore) }] } }] } };
+};
+const browser = await chromium.launch(); const errori = []; const chiamate = [];
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await ctx.route("https://finanze.elia-buono.workers.dev/**", (r) => {
+  const u = decodeURIComponent(new URL(r.request().url()).searchParams.get("url") ?? ""); chiamate.push(u);
+  const h = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" };
+  if (u.includes("EURUSD=X")) return r.fulfill({ status: 200, headers: h, body: JSON.stringify(serie(1.1, "USD")) });
+  if (u.includes("/chart/VOO")) return r.fulfill({ status: 200, headers: h, body: JSON.stringify(serie(550, "USD")) });
+  return r.fulfill({ status: 503, headers: h, body: "{}" });
+});
+const page = await ctx.newPage(); page.on("pageerror", (e) => errori.push(e.message)); page.on("dialog", (d) => d.accept());
+await page.goto(U + "#importa"); await page.waitForSelector("h1");
+await page.setInputFiles('input[type=file][multiple]', ["test/tabelle/chase_conto.pdf", "test/tabelle/ibkr_activity.csv", "test/tabelle/ibkr_transaction_history.pdf", "test/tabelle/chase_carta.csv", "test/tabelle/ibkr_activity.pdf"]);
+// pannello per il CSV della carta: conto proposto «Chase» in dollari
+await page.waitForSelector(".pannello select", { timeout: 60000 }); await page.waitForTimeout(300);
+const conto = await page.locator('.pannello input[list="conti-esistenti"]').inputValue();
+const valuta = await page.locator(".pannello label:has-text('Valuta del conto') select").inputValue();
+console.log("proposta CSV:", conto, valuta);
+await page.locator('.pannello input[list="conti-esistenti"]').fill("Chase Freedom");
+await page.screenshot({ path: "test/shot/usa-conferma.png" });
+await page.locator(".pannello button[type=submit]").click();
+await page.waitForTimeout(800);
+const righe = await page.locator("table.tabella tbody tr").allInnerTexts();
+console.log(righe.map((r) => r.replace(/\s+/g, " ")).join("\n"));
+await page.screenshot({ path: "test/shot/usa-importa.png", fullPage: true });
+await page.goto(U + "#movimenti"); await page.waitForTimeout(600);
+console.log("pastiglie:", (await page.locator(".pastiglie[aria-label=Conti] > *").allInnerTexts()).map((t) => t.replace(/\s+/g, " ")));
+const testo = await page.locator("body").innerText();
+console.log("pagamento carta:", testo.match(/Payment Thank You[^\n]*/)?.[0]);
+await page.screenshot({ path: "test/shot/usa-movimenti.png" });
+await page.goto(U + "#saldi"); await page.waitForTimeout(700);
+console.log("saldi:", (await page.locator(".elenco-conti li").allInnerTexts()).map((t) => t.replace(/\s+/g, " ")));
+await page.screenshot({ path: "test/shot/usa-saldi.png" });
+await page.goto(U + "#investimenti"); await page.waitForTimeout(1500);
+console.log("investimenti:", (await page.locator("body").innerText()).match(/VANGUARD[^\n]*(\n[^\n]*){0,3}/)?.[0]);
+await page.screenshot({ path: "test/shot/usa-investimenti.png" });
+console.log("cambi chiesti:", chiamate.filter((u) => u.includes("=X")).length);
+console.log("errori:", errori.join("\n") || "nessuno");
+await browser.close(); srv.close();

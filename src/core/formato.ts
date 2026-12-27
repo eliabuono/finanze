@@ -5,7 +5,7 @@
  */
 import type { FileImportato, Movimento, SaldoNoto } from "./tipi";
 
-export const COLONNE = ["id", "data", "conto", "tipo", "descrizione", "importo", "categoria", "isin", "quote", "fonte", "manuale"];
+export const COLONNE = ["id", "data", "conto", "tipo", "descrizione", "importo", "categoria", "isin", "quote", "fonte", "manuale", "provvisorio"];
 export const COL_SALDI = ["data", "conto", "saldo", "fonte"];
 export const COL_IMPORTATI = ["file", "dimensione", "modificato", "formato", "movimenti_nuovi", "importato_il", "dal", "al"];
 
@@ -51,6 +51,7 @@ export function movimentiDaTesto(t: string): Movimento[] {
     id: r.id, data: r.data.slice(0, 10), conto: r.conto, tipo: r.tipo ?? "", descrizione: r.descrizione ?? "",
     importo: Number(r.importo), categoria: r.categoria ?? "", isin: r.isin ?? "",
     quote: num(r.quote), fonte: r.fonte ?? "", manuale: r.manuale === "1",
+    ...(r.provvisorio === "1" ? { provvisorio: true } : {}),
   }));
 }
 
@@ -59,8 +60,10 @@ const quoteTesto = (v: number | null) => (v === null || Number.isNaN(v) ? "" : v
 export function movimentiATesto(mov: Movimento[]): string {
   const ord = mov.map((m, i) => ({ m, i })).sort((a, b) =>
     a.m.data < b.m.data ? -1 : a.m.data > b.m.data ? 1 : a.m.conto < b.m.conto ? -1 : a.m.conto > b.m.conto ? 1 : a.i - b.i);
-  return scriviCsv(COLONNE, ord.map(({ m }) => ({ ...m, importo: m.importo.toFixed(2), quote: quoteTesto(m.quote),
-    manuale: m.manuale ? "1" : "" })));
+  // la colonna «provvisorio» si scrive solo se serve: così il file resta identico a quello della versione Python
+  const colonne = mov.some((m) => m.provvisorio) ? COLONNE : COLONNE.filter((c) => c !== "provvisorio");
+  return scriviCsv(colonne, ord.map(({ m }) => ({ ...m, importo: m.importo.toFixed(2), quote: quoteTesto(m.quote),
+    manuale: m.manuale ? "1" : "", provvisorio: m.provvisorio ? "1" : "" })));
 }
 
 export function saldiDaTesto(t: string): SaldoNoto[] {

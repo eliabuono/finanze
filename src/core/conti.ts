@@ -10,6 +10,8 @@ const ENTI: [RegExp, string][] = [
   [/^Revolut\b/i, "Revolut"],
   [/^Fineco\b/i, "Fineco"],
   [/^UniCredit\b/i, "UniCredit"],
+  [/^Chase\b/i, "Chase"],
+  [/^IBKR\b/i, "Interactive Brokers"],
 ];
 
 export interface InfoConto { conto: string; ente: string; sotto: string; }

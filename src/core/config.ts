@@ -1,7 +1,7 @@
 /** Configurazione (stesso formato di dati/config.json della versione per PC in Python). */
 import type { Config } from "./tipi";
 
-export const VERSIONE = 6;
+export const VERSIONE = 7;
 
 export const CONFIG_DEFAULT: Config = {
   versione: VERSIONE,
@@ -12,7 +12,8 @@ export const CONFIG_DEFAULT: Config = {
   regole_categorie: [
     ["Trasferimento interno", ["RICARICA SATISPAY", "SATISPAY EUROPE", "XME SALVADANAIO", "SALVADANAIO",
       "RIUNIONE SOMME", "GIROCONTO", "VERSO LA BANCA", "DALLA BANCA", "LIBRETTO",
-      "RICARICA REVOLUT", "PRESSO REVOLUT", "CAMBIO VALUTA"]],
+      "RICARICA REVOLUT", "PRESSO REVOLUT", "CAMBIO VALUTA", "PAYMENT TO CHASE CARD", "PAYMENT THANK YOU",
+      "AUTOMATIC PAYMENT - THANK", "ONLINE TRANSFER TO", "ONLINE TRANSFER FROM", "INTERACTIVE BROKERS"]],
     ["Investimenti", ["BUY TRADE", "SELL TRADE", "SAVINGS PLAN EXECUTION", "ACQUISTO TITOLI", "VENDITA TITOLI"]],
     ["Stipendio", ["STIPENDIO", "EMOLUMENTI", "SALARY", "PAYROLL"]],
     ["Affitto", ["AFFITTO", "CANONE LOCAZIONE", "LOCAZIONE"]],
@@ -34,7 +35,7 @@ export const CONFIG_DEFAULT: Config = {
     ["Sport e tempo libero", ["DECATHLON", "PALESTRA", "CINEMA", "TEATRO", "MUSEO", "TICKET", "SKI"]],
     ["Abbigliamento", ["HUMANA", "ZARA", "H&M", "OVS", "UNIQLO", "PRIMARK", "VINTED"]],
     ["Contanti", ["PRELIEVO", "VERSAMENTO CONTANTI"]],
-    ["Amici e persone", ["A UNA PERSONA", "DA UNA PERSONA"]],
+    ["Amici e persone", ["A UNA PERSONA", "DA UNA PERSONA", "ZELLE"]],
     ["Commissioni banca", ["COMMISSIONI", "CANONE", "TRADE REPUBLIC CARD", "SPESE"]],
   ],
   categoria_default_uscite: "Altre uscite",
@@ -44,6 +45,9 @@ export const CONFIG_DEFAULT: Config = {
   proxy_prezzi: "",
   macro_categorie: {},
   salvadanai_satispay: {},
+  modelli_tabelle: {},
+  conti_generici: {},
+  valute_conti: {},
 };
 
 const PAROLE_NUOVE: Record<number, Record<string, string[]>> = {
@@ -56,6 +60,10 @@ const PAROLE_NUOVE: Record<number, Record<string, string[]>> = {
   5: { "Trasferimento interno": ["CAMBIO VALUTA"] },
   // compravendite di titoli (Fineco) anche quando lo strumento non è nel dossier
   6: { "Investimenti": ["ACQUISTO TITOLI", "VENDITA TITOLI"] },
+  // banche americane (Chase: pagamento della carta di credito dal conto, giroconti) e versamenti a Interactive Brokers
+  7: { "Trasferimento interno": ["PAYMENT TO CHASE CARD", "PAYMENT THANK YOU", "AUTOMATIC PAYMENT - THANK", "ONLINE TRANSFER TO",
+         "ONLINE TRANSFER FROM", "INTERACTIVE BROKERS"],
+       "Amici e persone": ["ZELLE"] },
 };
 
 export const copia = <T>(x: T): T => JSON.parse(JSON.stringify(x));

@@ -1,18 +1,18 @@
 import { useRef, useState } from "react";
 import { formatoIt } from "../../core/date";
 import type { EsitoImport } from "../../core/registro";
-import { paginePdf } from "../pdf";
-import { calcolaBuchi, modifica, stato, useVersione } from "../stato";
+import { calcolaBuchi, stato, useVersione } from "../stato";
 import { Avviso, Intestazione, Pannello, Sezione } from "../ui";
 import { InviaCampione } from "../campione";
-import { leggi } from "../../core/parsers";
-import { valuteEstere } from "../../core/cambi";
-import { scaricaCambi } from "../cambi";
 import { nomeConto } from "../../core/conti";
+import { confermaProposta, leggiFile, type Proposta } from "../letture";
+import { ConfermaLettura } from "../conferma";
 
 const NOMI_FORMATO: Record<string, string> = {
   trade_republic: "Trade Republic", satispay: "Satispay", intesa_estratto: "Intesa, estratto conto",
-  intesa_lista: "Intesa, lista movimenti", revolut: "Revolut", fineco: "Fineco", unicredit: "UniCredit", errore: "Non letto",
+  intesa_lista: "Intesa, lista movimenti", revolut: "Revolut", fineco: "Fineco", unicredit: "UniCredit", chase: "Chase",
+  ibkr: "Interactive Brokers",
+  generico: "Lettore generico", tabella: "CSV / Excel", errore: "Non letto", annullato: "Non importato",
 };
 
 export default function Importa() {
@@ -26,37 +26,41 @@ export default function Importa() {
   const [campione, setCampione] = useState<File | null>(null);
   const inputCampione = useRef<HTMLInputElement>(null);
 
+  const [coda, setCoda] = useState<Proposta[]>([]);
+
   const importa = async (files: File[]) => {
-    const pdf = files.filter((f) => f.name.toLowerCase().endsWith(".pdf") || f.type === "application/pdf");
-    if (!pdf.length) return;
+    const scelti = files.filter((f) => /\.(pdf|csv|txt|xlsx|xls)$/i.test(f.name) || /pdf|csv|spreadsheet|excel/.test(f.type));
+    if (!scelti.length) return;
     const out: EsitoImport[] = [];
-    for (let i = 0; i < pdf.length; i++) {
-      const f = pdf[i];
-      setAvanz({ i, n: pdf.length, nome: f.name });
+    const daConfermare: Proposta[] = [];
+    for (let i = 0; i < scelti.length; i++) {
+      const f = scelti[i];
+      setAvanz({ i, n: scelti.length, nome: f.name });
       if (!reimporta && stato.reg.giaImportato(f.name, f.size)) {
         out.push({ file: f.name, formato: "già importato", letti: 0, aggiunti: 0 });
         continue;
       }
       try {
-        const pagine = await paginePdf(f);
-        // conti in valuta estera (Revolut): servono i cambi per convertire in euro
-        const { valute, dal } = valuteEstere(leggi(pagine, f.name).movimenti);
-        const cambi = await scaricaCambi(valute, dal);
-        let e!: EsitoImport;
-        modifica(["mov", "saldi", "imp", "cfg"], () => { e = stato.reg.importa(pagine, f.name, f.size, stato.cfg, cambi); });
-        out.push(e);
+        const r = await leggiFile(f);
+        if ("esito" in r) out.push(r.esito);
+        else if ("proposta" in r) daConfermare.push(r.proposta);
+        else {
+          if (r.nonLetto) setNonLetti((p) => ({ ...p, [f.name]: f }));
+          out.push({ file: f.name, formato: "errore", letti: 0, aggiunti: 0, errore: r.errore });
+        }
       } catch (err: any) {
-        const msg = String(err?.message ?? err);
-        if (msg.includes("Formato non riconosciuto")) setNonLetti((p) => ({ ...p, [f.name]: f }));
-        out.push({ file: f.name, formato: "errore", letti: 0, aggiunti: 0,
-          errore: msg.includes("Formato non riconosciuto") ? "Banca o tipo di documento non ancora supportato." : msg });
+        out.push({ file: f.name, formato: "errore", letti: 0, aggiunti: 0, errore: String(err?.message ?? err) });
       }
       setEsiti([...out]);
     }
     setEsiti(out);
     setAvanz(null);
+    setCoda(daConfermare);
     if (input.current) input.current.value = "";
   };
+  // conferme una alla volta
+  const prossima = (e: EsitoImport) => { setEsiti((x) => [...x, e]); setCoda((c) => c.slice(1)); };
+  const corrente = coda[0];
 
   const mov = stato.reg.mov;
   const copertura = new Map<string, { n: number; dal: string; al: string }>();
@@ -74,7 +78,7 @@ export default function Importa() {
       <div className={"zona-file" + (sopra ? " sopra" : "")}
         onDragOver={(e) => { e.preventDefault(); setSopra(true); }} onDragLeave={() => setSopra(false)}
         onDrop={(e) => { e.preventDefault(); setSopra(false); importa([...e.dataTransfer.files]); }}>
-        <p><strong>Scegli i PDF degli estratti conto</strong>, anche molti insieme. L'app riconosce da sola banca e formato.</p>
+        <p><strong>Scegli gli estratti conto in PDF</strong> (anche molti insieme) <strong>o i file dei movimenti in CSV/Excel</strong>. L'app riconosce da sola banca e formato.</p>
         <ul className="formati">
           <li>Intesa Sanpaolo: estratto conto trimestrale e «Lista movimenti» esportata dall'app o dal sito</li>
           <li>Trade Republic: estratto conto (statement.pdf, con acquisti di ETF, quote e ISIN)</li>
@@ -82,11 +86,15 @@ export default function Importa() {
           <li>Revolut: estratto conto in PDF (in italiano o in inglese, anche con più valute)</li>
           <li>Fineco: estratto conto (conto corrente e dossier titoli)</li>
           <li>UniCredit: estratto conto</li>
+          <li>Chase: la pagina dei movimenti del conto o della carta stampata in PDF dal sito («Print» › «Salva come PDF»), oppure il CSV (in dollari, convertiti in euro)</li>
+          <li>Interactive Brokers: Activity Statement in PDF o CSV (Statements › Activity › Custom Date Range), con ISIN e quote</li>
+          <li>Altre banche: il lettore generico prova a leggere l'estratto conto in PDF e controlla che i saldi tornino; la prima volta chiede il nome del conto</li>
+          <li>Qualsiasi banca: il file dei movimenti in CSV o Excel (.xlsx); la prima volta si controllano le colonne, poi si importa da solo</li>
         </ul>
-        <input ref={input} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(e) => importa([...(e.target.files ?? [])])} />
-        <button className="primario" disabled={!!avanz} onClick={() => input.current?.click()}>{avanz ? "Lettura in corso…" : "Scegli i PDF"}</button>
+        <input ref={input} type="file" accept="application/pdf,.pdf,.csv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple hidden onChange={(e) => importa([...(e.target.files ?? [])])} />
+        <button className="primario" disabled={!!avanz} onClick={() => input.current?.click()}>{avanz ? "Lettura in corso…" : "Scegli i file"}</button>
         <label className="spunta"><input type="checkbox" checked={reimporta} onChange={(e) => setReimporta(e.target.checked)} /> Rileggi anche i file già importati (non crea doppioni)</label>
-        <p className="nota">I PDF vengono letti su questo dispositivo e non vengono inviati da nessuna parte. Reimportare lo stesso file non crea doppioni.</p>
+        <p className="nota">I file vengono letti su questo dispositivo e non vengono inviati da nessuna parte. Reimportare lo stesso file non crea doppioni.</p>
       </div>
       {avanz && (
         <div className="avanzamento" role="status">
@@ -94,7 +102,7 @@ export default function Importa() {
           <span>Leggo {avanz.nome} ({avanz.i + 1} di {avanz.n})</span>
         </div>
       )}
-      {esiti.length > 0 && !avanz && (esiti.every((e) => e.formato === "errore")
+      {esiti.length > 0 && !avanz && (esiti.every((e) => e.formato === "errore" || e.formato === "annullato")
         ? <Avviso tipo="attenzione">Nessun file letto. Se la banca non è ancora supportata puoi inviare un esempio anonimo con il pulsante qui sotto.</Avviso>
         : <Avviso tipo="ok">Aggiunti {aggiunti.toLocaleString("it-IT")} movimenti. I doppioni vengono scartati.</Avviso>)}
       {!avanz && esiti.some((e) => e.senzaCambio?.length) && (
@@ -108,11 +116,14 @@ export default function Importa() {
             <tbody>{esiti.map((e) => {
               const verifica = (a: number | null | undefined, b: number | null | undefined) =>
                 a == null || b == null ? "–" : Math.abs(a - b) < 0.01 ? "✅ torna" : `⚠️ ${a.toLocaleString("it-IT")} dichiarato, ${b.toLocaleString("it-IT")} calcolato`;
-              const ctrl = e.sezioni && e.sezioni.length > 1
-                ? e.sezioni.map((z) => <div key={z.valuta}>{z.valuta}: {verifica(z.saldo_finale_dichiarato, z.saldo_finale_calcolato)}</div>)
+              const ctrl = e.sezioni && (e.sezioni.length > 1 || e.sezioni[0]?.valuta !== "EUR") && (e.affidabile || (e.formato !== "generico" && e.formato !== "tabella"))
+                ? e.sezioni.map((z) => <div key={z.conto + z.valuta}>{z.valuta}: {z.saldo_finale_calcolato == null && z.saldo_finale_dichiarato != null
+                    ? `saldo ${z.saldo_finale_dichiarato.toLocaleString("it-IT")} (non controllabile)` : verifica(z.saldo_finale_dichiarato, z.saldo_finale_calcolato)}</div>)
+                : e.formato === "generico" || e.formato === "tabella" ? (e.affidabile ? `✅ ${e.controllo ?? "torna"}` : /^nessun saldo/.test(e.controllo ?? "") ? `– ${e.controllo}` : `⚠️ ${e.controllo ?? "non controllato"}`)
                 : verifica(e.saldo_finale_dichiarato, e.saldo_finale_calcolato);
               return (
                 <tr key={e.file}><td className="taglia">{e.file}{e.errore && <div className="neg piccolo-testo">{e.errore}</div>}
+                  {e.nota && <div className="piccolo-testo tenue">{e.nota}</div>}
                   {nonLetti[e.file] && <button className="piccolo" onClick={() => setCampione(nonLetti[e.file])}>Invia un esempio anonimo per aggiungerla</button>}</td>
                   <td>{NOMI_FORMATO[e.formato] ?? e.formato}</td><td className="n num">{e.letti}</td><td className="n num">{e.aggiunti}</td><td>{ctrl}</td></tr>
               );
@@ -125,6 +136,13 @@ export default function Importa() {
         <input ref={inputCampione} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setCampione(f); e.target.value = ""; }} />
         <div className="pulsanti"><button onClick={() => inputCampione.current?.click()}>Scegli un estratto conto da inviare</button></div>
       </Sezione>
+      <Pannello aperto={!!corrente && !campione} chiudi={() => corrente && prossima({ file: corrente.file.name, formato: "annullato", letti: 0, aggiunti: 0 })}
+        titolo={corrente?.tipo === "tabella" ? "Colonne del file" : "Banca nuova"}>
+        {corrente && <ConfermaLettura key={corrente.file.name} proposta={corrente}
+          conferma={async (conto, ricorda, mappa, valuta) => { try { prossima(await confermaProposta(corrente, conto, ricorda, mappa, valuta)); } catch (err: any) { prossima({ file: corrente.file.name, formato: "errore", letti: 0, aggiunti: 0, errore: String(err?.message ?? err) }); } }}
+          annulla={() => prossima({ file: corrente.file.name, formato: "annullato", letti: 0, aggiunti: 0 })}
+          inviaCampione={(f) => setCampione(f)} />}
+      </Pannello>
       <Pannello aperto={!!campione} chiudi={() => setCampione(null)} titolo="Aggiungi una banca">
         {campione && <InviaCampione file={campione} chiudi={() => setCampione(null)} />}
       </Pannello>

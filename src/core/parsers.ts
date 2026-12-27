@@ -6,9 +6,12 @@
  *  - Revolut: estratto conto (in italiano o in inglese)
  *  - Fineco: estratto conto (conto corrente e dossier titoli)
  *  - UniCredit: estratto conto
+ *  - Chase: pagina dei movimenti stampata in PDF (conto corrente e carta di credito, in dollari)
+ *  - Interactive Brokers: Activity Statement (in ibkr.ts, che legge anche il CSV)
  */
 import { Pagina, Parola, righe } from "./pdftext";
 import type { Controlli, Formato, MovimentoLetto } from "./tipi";
+import { eAttivitaIbkrPdf, leggiIbkrPdf } from "./ibkr";
 
 const MESI: Record<string, number> = {
   gen: 1, feb: 2, mar: 3, apr: 4, mag: 5, giu: 6, lug: 7, ago: 8, set: 9, ott: 10, nov: 11, dic: 12,
@@ -46,6 +49,8 @@ export function riconosci(pagine: Pagina[]): Formato {
   if (t.includes("Lista Transazioni") && (t.includes("Satispay") || t.includes("Disponibilit"))) return "satispay";
   if (t.includes("Lista movimenti")) return "intesa_lista";
   if (t.includes("ESTRATTO CONTO N.") && t.includes("C/C N.")) return "intesa_estratto";
+  if (eChase(pagine)) return "chase";
+  if (eAttivitaIbkrPdf(pagine)) return "ibkr";
   return "sconosciuto";
 }
 
@@ -59,6 +64,8 @@ export function leggi(pagine: Pagina[], fonte: string): { formato: Formato; movi
     case "revolut": return { formato, ...leggiRevolut(pagine, fonte) };
     case "fineco": return { formato, ...leggiFineco(pagine, fonte) };
     case "unicredit": return { formato, ...leggiUnicredit(pagine, fonte) };
+    case "chase": return { formato, ...leggiChase(pagine, fonte) };
+    case "ibkr": { const l = leggiIbkrPdf(pagine, fonte); return { formato, movimenti: l.movimenti, controlli: l.controlli }; }
     default: throw new Error(`Formato non riconosciuto: ${fonte}`);
   }
 }
@@ -314,9 +321,10 @@ export function leggiIntesaLista(pagine: Pagina[], fonte: string) {
       });
     }
   }
+  // «Si»/«SI» = contabilizzato; «No» = ancora in sospeso: si importa come provvisorio e verrà sostituito
+  // dal movimento definitivo (con la sua data contabile) quando arriva in una lista o in un estratto conto
   const out = movimenti
-    .filter((m) => /^s[iì]/i.test(m.contabilizzato || "Si")) // "Si" o "SI" a seconda della versione della lista
-    .map(({ contabilizzato, ...m }) => m)
+    .map(({ contabilizzato, ...m }) => (/^s[iì]/i.test(contabilizzato || "Si") ? m : { ...m, provvisorio: true }))
     .map((m, i) => ({ m, i }))
     .sort((a, b) => (a.m.data < b.m.data ? -1 : a.m.data > b.m.data ? 1 : a.i - b.i))
     .map((x) => x.m);
@@ -649,6 +657,115 @@ export function leggiUnicredit(pagine: Pagina[], fonte: string) {
     saldo_finale_calcolato: saldoIniziale === null ? null : r2((saldoIniziale as number) + somma),
     somma_importi: r2(somma),
     data_fine: dataFine,
+  };
+  return { movimenti, controlli };
+}
+
+// ================================================================== Chase - pagina dei movimenti stampata in PDF
+/**
+ * Chase (sito o app): «Print» della pagina dei movimenti di un conto, salvata come PDF.
+ *  - conto corrente (Total Checking, Savings...): Date | Description | Type | Amount | Balance, con il saldo riga per riga;
+ *  - carta di credito: Date | Description | Category | Amount, dove le spese sono positive e i pagamenti negativi
+ *    (è il debito della carta): qui si girano, le spese diventano uscite.
+ * Dal più recente al più vecchio; la data si scrive solo sulla prima riga di ogni giorno. Importi in dollari.
+ */
+const MESI_EN: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+const RE_DOLLARI = /^[−–+-]?\$\d{1,3}(,\d{3})*\.\d\d$/;
+const RE_DATA_EN = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\b/;
+const dollari = (t: string) => (/^[−–-]/.test(t) ? -1 : 1) * parseFloat(t.replace(/[^\d.]/g, ""));
+/** «Dec 26, 2026» in tre parole all'inizio della riga */
+function dataChase(ws: Parola[]): string | null {
+  if (ws.length < 3) return null;
+  const m = MESI_EN[ws[0].text.toLowerCase().replace(/\.$/, "").slice(0, 4)] ?? MESI_EN[ws[0].text.toLowerCase().slice(0, 3)];
+  const g = ws[1].text.match(/^(\d{1,2}),$/), a = ws[2].text.match(/^(\d{4})$/);
+  return m && g && a ? iso(+a[1], m, +g[1]) : null;
+}
+const titolo = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase());
+
+export function eChase(pagine: Pagina[]): boolean {
+  const t = pagine[0]?.testo ?? "";
+  return /\bCHASE\b/i.test(t) && /^Date Description .*Amount/m.test(t) && RE_DATA_EN.test(t) && t.includes("$");
+}
+
+export function leggiChase(pagine: Pagina[], fonte: string) {
+  type Riga = { data: string; desc: string; extra: string; importo: number; saldo: number | null; provvisorio: boolean; top: number };
+  const righeLette: Riga[] = [];
+  let conto = "Chase", saldoCarta: number | null = null;
+  let col: { desc: Parola; extra: Parola | null; imp: Parola; saldo: Parola | null } | null = null;
+  let data: string | null = null;
+  for (const pag of pagine) {
+    const linee = righe(pag.parole, 2.5);
+    linee.forEach((l, i) => {
+      // nome del conto: «TOTAL CHECKING (...1234)», «Freedom Flex (...1234)»
+      const k = l.findIndex((w) => /^\(\.\.\.\d{4}\)$/.test(w.text));
+      if (k > 0 && conto === "Chase") conto = ("Chase " + titolo(l.slice(0, k).map((w) => w.text).join(" "))).trim();
+      // «Current balance» (carta): il valore sta subito sopra l'etichetta
+      const j = l.findIndex((w, n) => /^current$/i.test(w.text) && /^balance$/i.test(l[n + 1]?.text ?? ""));
+      if (j >= 0 && saldoCarta === null) {
+        const sopra = linee.slice(Math.max(0, i - 3), i).flat()
+          .filter((w) => RE_DOLLARI.test(w.text) && Math.abs(w.x0 - l[j].x0) < 6 && l[j].top - w.top < 30);
+        if (sopra.length) saldoCarta = dollari(sopra[sopra.length - 1].text);
+      }
+    });
+    const h = linee.findIndex((l) => ["Date", "Description", "Amount"].every((x) => l.some((w) => w.text === x)));
+    if (h >= 0) {
+      const l = linee[h];
+      const trova = (x: string) => l.find((w) => w.text === x) ?? null;
+      col = { desc: trova("Description")!, extra: trova("Category") ?? trova("Type"), imp: trova("Amount")!, saldo: trova("Balance") };
+    }
+    if (!col) continue;
+    const c = col;
+    const limite = (c.extra ?? c.imp).x0 - 3;
+    let ultima: Riga | null = null;
+    for (const l of linee.slice(h >= 0 ? h + 1 : 0)) {
+      const soldi = l.filter((w) => RE_DOLLARI.test(w.text) && w.x0 > limite);
+      const nuovaData = l[0].x0 < c.desc.x0 - 3 ? dataChase(l) : null;
+      if (nuovaData) data = nuovaData;
+      const desc = l.filter((w) => w.x0 >= c.desc.x0 - 3 && w.x0 < limite).map((w) => w.text).join(" ");
+      if (!soldi.length) {
+        // seconda riga di una descrizione lunga
+        if (ultima && desc && !nuovaData && l[0].top - ultima.top < 12) { ultima.desc += " " + desc; ultima.top = l[0].top; }
+        else ultima = null;
+        continue;
+      }
+      if (!data) continue;
+      const vicina = (w: Parola, x: Parola) => Math.abs(w.x1 - x.x1);
+      const imp = soldi.find((w) => !c.saldo || vicina(w, c.imp) <= vicina(w, c.saldo));
+      if (!imp) continue;
+      const sal = c.saldo ? soldi.find((w) => w !== imp && vicina(w, c.saldo!) < vicina(w, c.imp)) : undefined;
+      const extra = c.extra ? l.filter((w) => w.x0 >= c.extra!.x0 - 3 && w.x0 < imp.x0 - 3 && !RE_DOLLARI.test(w.text)).map((w) => w.text).join(" ") : "";
+      ultima = { data, desc, extra: extra === "—" || extra === "-" ? "" : extra, importo: dollari(imp.text), saldo: sal ? dollari(sal.text) : null,
+        provvisorio: /\bpending\b/i.test(l.map((w) => w.text).join(" ")), top: l[0].top };
+      righeLette.push(ultima);
+    }
+  }
+  const carta = !!col && !col.saldo; // senza colonna del saldo: carta di credito
+  // dal più vecchio al più recente (Chase mostra prima i più recenti)
+  const decrescente = righeLette.length > 1 && righeLette[0].data >= righeLette[righeLette.length - 1].data;
+  const ord = decrescente ? [...righeLette].reverse() : righeLette;
+  const movimenti = ord.map((r) => mov({
+    data: r.data, conto, tipo: carta ? (r.importo < 0 ? "Pagamento carta" : "Carta di credito") : (r.extra || "Chase").slice(0, 40),
+    descrizione: r.desc || "Chase", importo: carta ? -r.importo : r.importo, categoria: carta ? r.extra : "",
+    saldo: r.saldo, fonte, valuta: "USD", ...(r.provvisorio ? { provvisorio: true } : {}),
+  }));
+  let dichiarato: number | null = null, calcolato: number | null = null;
+  if (carta) dichiarato = saldoCarta === null ? null : r2(-saldoCarta);
+  else {
+    const conSaldo = movimenti.filter((m) => m.saldo !== null && !m.provvisorio);
+    if (conSaldo.length) {
+      dichiarato = conSaldo[conSaldo.length - 1].saldo;
+      // saldo di partenza dal più vecchio, poi tutti gli importi: deve tornare il saldo del più recente
+      const i0 = movimenti.indexOf(conSaldo[0]);
+      const fino = movimenti.indexOf(conSaldo[conSaldo.length - 1]);
+      calcolato = r2(movimenti.slice(i0 + 1, fino + 1).filter((m) => !m.provvisorio).reduce((s, m) => s + m.importo, conSaldo[0].saldo!));
+    }
+  }
+  const date = movimenti.filter((m) => !m.provvisorio).map((m) => m.data).sort();
+  const controlli: Controlli = {
+    saldo_finale_dichiarato: dichiarato, saldo_finale_calcolato: calcolato,
+    somma_importi: r2(movimenti.reduce((s, m) => s + m.importo, 0)),
+    data_inizio: date[0] ?? null, data_fine: date[date.length - 1] ?? null,
+    sezioni: [{ conto, valuta: "USD", saldo_finale_dichiarato: dichiarato, saldo_finale_calcolato: calcolato }],
   };
   return { movimenti, controlli };
 }

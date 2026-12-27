@@ -14,7 +14,7 @@ for (const [nome, vp] of [["pc", { viewport: { width: 1280, height: 900 } }], ["
   await page.setInputFiles('input[accept*=".zip"]', fs.readdirSync("ref/dati").map((f) => path.join("ref/dati", f)));
   await page.waitForSelector(".avviso.ok");
   await page.goto(U + "#importa"); await page.waitForSelector("h1");
-  await page.setInputFiles('input[accept="application/pdf,.pdf"][multiple]', [process.argv[2]]);
+  await page.setInputFiles('input[type=file][multiple]', [process.argv[2]]);
   await page.waitForSelector("table.tabella tbody tr", { timeout: 60000 }); await page.waitForTimeout(400);
   await page.goto(U + "#movimenti"); await page.waitForTimeout(600);
   const grp = page.locator(".pastiglia-gruppo").first();

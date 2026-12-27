@@ -36,6 +36,10 @@ gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre nove
 gen feb mar apr mag giu lug ago set ott nov dic january february march april may june july august september october november december
 jan jun jul aug sep sept oct dec januar februar märz mai juni juli oktober dezember
 intesa sanpaolo satispay trade republic revolut fineco finecobank unicredit bnl bper mediolanum poste postepay hype n26 ing bancoposta widiba
+chase jpmorgan interactive brokers ibkr current available present net gross commission symbol quantity price history checking savings
+activity information base currency cash report starting ending trades stocks forex deposits withdrawals financial instrument
+conid security id underlying listing exch multiplier proceeds comm basis realized mtm p/l comm/fee date/time t. c. code codes
+dividends withholding tax fees interest open positions notes notes/legal
 `.split(/\s+/).filter(Boolean);
 const STRUTTURA = new Set(PAROLE_STRUTTURA.map((p) => p.toLowerCase()));
 

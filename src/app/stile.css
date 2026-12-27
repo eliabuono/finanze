@@ -346,3 +346,13 @@ dialog.pannello::backdrop { background: rgb(0 0 0 / 0.35); }
 .elenco-collette li > div:first-child { min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
 .cifre.adatta { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .cifre.adatta .c-valore { white-space: normal; }
+
+/* conferma delle letture automatiche (banca nuova, colonne di CSV/Excel) */
+.griglia-colonne { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 12px; margin-top: 8px; }
+.griglia-colonne select { width: 100%; }
+.due-sel { display: grid; gap: 4px; }
+.anteprima-mov td.taglia { max-width: 320px; min-width: 140px; }
+.anteprima-mov { font-size: 0.82rem; }
+
+/* movimenti non ancora contabilizzati */
+.in-sospeso { font-size: 0.72rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px dashed var(--muted); color: var(--muted); white-space: nowrap; }

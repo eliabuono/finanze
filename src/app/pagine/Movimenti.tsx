@@ -80,7 +80,7 @@ export default function Movimenti({ vai }: { vai: (p: string) => void }) {
             <button type="button" onClick={() => setAperto(m)}>
               <span className="m-data">{formatoIt(m.data)}</span>
               <span className="m-desc">{m.descrizione}</span>
-              <span className="m-meta"><span className="m-conto">{nomeConto(m.conto)}</span>
+              <span className="m-meta">{m.provvisorio && <span className="in-sospeso" title="Non ancora contabilizzato dalla banca">in sospeso</span>}<span className="m-conto">{nomeConto(m.conto)}</span>
                 <span className="etichetta-cat">{m.manuale && <span aria-label="categoria fissata" title="Categoria fissata a mano">🔒 </span>}{m.categoria}</span></span>
               <span className={"m-importo num " + segnoCls(m.importo)}>{eur(m.importo, 2)}</span>
             </button>
@@ -125,6 +125,7 @@ export function DettaglioMovimento({ m, chiudi }: { m: Movimento; chiudi: (msg?:
       <dl>
         <dt>Data</dt><dd>{formatoIt(m.data)}</dd>
         <dt>Conto</dt><dd>{nomeConto(m.conto)}</dd>
+        {m.provvisorio && <><dt>Stato</dt><dd>In sospeso: non ancora contabilizzato. Verrà sostituito dal movimento definitivo al prossimo import di una lista o di un estratto conto.</dd></>}
         <dt>Importo</dt><dd className={"num " + segnoCls(m.importo)}>{eur(m.importo, 2)}</dd>
         {m.isin && <><dt>Titolo</dt><dd>{m.isin}{m.quote !== null ? ` · ${m.quote.toLocaleString("it-IT", { maximumFractionDigits: 6 })} quote` : ""}</dd></>}
         <dt>Esercente</dt><dd>{esercente || "–"}</dd>
